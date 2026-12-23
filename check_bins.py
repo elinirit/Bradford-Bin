@@ -1,13 +1,13 @@
 import os
-import re
 from datetime import datetime, timedelta
 from urllib import request
 from zoneinfo import ZoneInfo
 from playwright.sync_api import sync_playwright
 
 URL = "https://onlineforms.bradford.gov.uk/ufs/collectiondates.eb"
-uprn = os.environ.get("UPRN", "").strip()
 postcode = os.environ.get("POSTCODE", "").strip()
+house_number = os.environ.get("HOUSE_NUMBER", "").strip()
+uprn = os.environ.get("UPRN", "").strip()
 ntfy_topic = os.environ["NTFY_TOPIC"].strip()
 
 
@@ -23,6 +23,9 @@ def send_ntfy(title: str, message: str) -> None:
 
 
 def main() -> None:
+    if not postcode:
+        raise RuntimeError("Secret POSTCODE mancante o vuoto.")
+
     with sync_playwright() as p:
         browser = p.chromium.launch(headless=True)
         page = browser.new_page(viewport={"width": 1280, "height": 900})
@@ -31,59 +34,80 @@ def main() -> None:
         page.goto(URL, wait_until="domcontentloaded")
         page.wait_for_timeout(3000)
 
-        # Prova a compilare un eventuale campo UPRN o postcode
-        inputs = page.locator("input[type='text'], input:not([type='hidden'])")
-        count = inputs.count()
-        print(f"Campi input trovati: {count}")
-
-        for i in range(count):
+        # Compila il primo campo di testo visibile con il postcode
+        filled = False
+        inputs = page.locator("input:visible")
+        for i in range(inputs.count()):
             el = inputs.nth(i)
-            meta = " ".join([
-                el.get_attribute("id") or "",
-                el.get_attribute("name") or "",
-                el.get_attribute("placeholder") or "",
-                el.get_attribute("aria-label") or "",
-            ]).lower()
-            if uprn and "uprn" in meta:
-                el.fill(uprn)
-                print(f"Compilato UPRN nel campo {i}")
-                break
-            if postcode and ("post" in meta or "code" in meta):
+            input_type = (el.get_attribute("type") or "text").lower()
+            if input_type in ("text", "search", ""):
                 el.fill(postcode)
-                print(f"Compilato POSTCODE nel campo {i}")
+                print(f"Inserito POSTCODE nel campo visibile {i}")
+                filled = True
                 break
 
-        # Cerca un pulsante di invio/ricerca
+        if not filled:
+            raise RuntimeError("Nessun campo di testo visibile trovato per il postcode.")
+
+        # Clicca il pulsante di ricerca/invio
         for selector in [
-            "button[type='submit']",
-            "input[type='submit']",
-            "button:has-text('Search')",
-            "button:has-text('Find')",
-            "button:has-text('Next')",
-            "button:has-text('Continue')",
+            "input[type='submit']:visible",
+            "button[type='submit']:visible",
+            "button:has-text('Find'):visible",
+            "button:has-text('Search'):visible",
+            "button:has-text('Next'):visible",
         ]:
             btn = page.locator(selector).first
-            if btn.count() > 0 and btn.is_visible():
+            if btn.count() > 0:
                 print(f"Click su: {selector}")
                 btn.click()
                 page.wait_for_timeout(4000)
                 break
 
+        # Se compare una tendina di indirizzi, prova a selezionare civico o UPRN
+        selects = page.locator("select:visible")
+        if selects.count() > 0:
+            sel = selects.first
+            options = sel.locator("option")
+            target_value = None
+            needle = (house_number or uprn).lower()
+            for j in range(options.count()):
+                txt = (options.nth(j).inner_text() or "").strip()
+                val = options.nth(j).get_attribute("value") or ""
+                if needle and needle in txt.lower():
+                    target_value = val
+                    print(f"Selezionato indirizzo: {txt}")
+                    break
+            if target_value is None and options.count() > 1:
+                target_value = options.nth(1).get_attribute("value")
+                print("Selezionato primo indirizzo disponibile")
+
+            if target_value:
+                sel.select_option(target_value)
+                page.wait_for_timeout(2000)
+                btn = page.locator("input[type='submit']:visible, button[type='submit']:visible, button:visible").first
+                if btn.count() > 0:
+                    btn.click()
+                    page.wait_for_timeout(4000)
+
         body_text = page.inner_text("body")
         print("URL FINALE:", page.url)
         print("=== TESTO PAGINA (primi 2000 car) ===")
         print(body_text[:2000])
-
         browser.close()
 
     tomorrow = (datetime.now(ZoneInfo("Europe/London")) + timedelta(days=1)).strftime("%d/%m/%Y")
     text_lower = body_text.lower()
-    if tomorrow in body_text and ("green" in text_lower or "grey" in text_lower or "brown" in text_lower):
-        found = [c for c in ("green", "grey", "gray", "brown", "food") if c in text_lower]
+    found = [c for c in ("green", "grey", "gray", "brown", "food") if c in text_lower]
+
+    if tomorrow in body_text and found:
         send_ntfy(
             "Bidoni Bradford - Domani",
             f"Controlla il turno del {tomorrow} (trovati riferimenti: {', '.join(found)}).",
         )
+        print(f"Notifica inviata per {tomorrow}: {found}")
+    else:
+        print(f"Nessun match per domani ({tomorrow}). Colori trovati: {found}")
 
 
 if __name__ == "__main__":
