@@ -27,4 +27,5 @@ jobs:
           UPRN: ${{ secrets.UPRN }}
           POSTCODE: ${{ secrets.POSTCODE }}
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          HOUSE_NUMBER: ${{ secrets.HOUSE_NUMBER }}
         run: python check_bins.py
