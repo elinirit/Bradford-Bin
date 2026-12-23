@@ -35,15 +35,26 @@ def main() -> None:
         "-p", postcode,
         "-n", number,
     ]
+    
     try:
         result = subprocess.run(cmd, capture_output=True, text=True, timeout=90, check=True)
         data = json.loads(result.stdout)
-    except Exception as e:
+    except subprocess.CalledProcessError as e:
+        print("=== STDOUT ===")
+        print(e.stdout)
+        print("=== STDERR ===")
+        print(e.stderr)
         send_ntfy(
             "Errore Bidoni Bradford",
             "Non sono riuscito a leggere le date dal sito del council. Controlla manualmente.",
         )
-        print(f"Errore: {e}", file=sys.stderr)
+        sys.exit(1)
+    except Exception as e:
+        print(f"Errore generico: {e}", file=sys.stderr)
+        send_ntfy(
+            "Errore Bidoni Bradford",
+            "Non sono riuscito a leggere le date dal sito del council. Controlla manualmente.",
+        )
         sys.exit(1)
 
     tomorrow = (datetime.now(ZoneInfo("Europe/London")) + timedelta(days=1)).strftime("%Y-%m-%d")
