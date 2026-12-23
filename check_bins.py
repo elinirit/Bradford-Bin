@@ -25,15 +25,14 @@ def send_ntfy(title: str, message: str) -> None:
 
 
 def main() -> None:
-    
-        cmd = [
+    cmd = [
         sys.executable,
         "-m",
         "uk_bin_collection.uk_bin_collection.collect_data",
         COUNCIL,
         URL,
         "-u", uprn,
-        ]
+    ]
     try:
         result = subprocess.run(cmd, capture_output=True, text=True, timeout=90, check=True)
         data = json.loads(result.stdout)
