@@ -1,0 +1,29 @@
+name: Controllo Bidoni Bradford
+
+on:
+  schedule:
+    # Ogni sera alle 19:00 UTC (in inverno coincide con Europe/London; in estate sono le 20:00 UK)
+    - cron: '0 19 * * *'
+  workflow_dispatch: # Ti permette di lanciarlo a mano per fare un test
+
+jobs:
+  check-bins:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Scarica il codice del repo
+        uses: actions/checkout@v4
+
+      - name: Configura Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Installa uk-bin-collection
+        run: pip install uk-bin-collection
+
+      - name: Controlla le date e invia notifica
+        env:
+          POSTCODE: ${{ secrets.POSTCODE }}
+          HOUSE_NUMBER: ${{ secrets.HOUSE_NUMBER }}
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+        run: python check_bins.py
