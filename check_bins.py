@@ -9,8 +9,7 @@ from zoneinfo import ZoneInfo
 COUNCIL = "BradfordMDC"
 URL = "https://onlineforms.bradford.gov.uk/ufs/collectiondates.eb"
 
-postcode = os.environ["POSTCODE"]
-number = os.environ["HOUSE_NUMBER"]
+uprn = os.environ["UPRN"]
 ntfy_topic = os.environ["NTFY_TOPIC"]
 
 
@@ -26,16 +25,15 @@ def send_ntfy(title: str, message: str) -> None:
 
 
 def main() -> None:
-    cmd = [
+    
+        cmd = [
         sys.executable,
         "-m",
         "uk_bin_collection.uk_bin_collection.collect_data",
         COUNCIL,
         URL,
-        "-p", postcode,
-        "-n", number,
-    ]
-    
+        "-u", uprn,
+        ]
     try:
         result = subprocess.run(cmd, capture_output=True, text=True, timeout=90, check=True)
         data = json.loads(result.stdout)
