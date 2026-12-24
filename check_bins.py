@@ -64,31 +64,43 @@ def main() -> None:
                 page.wait_for_timeout(4000)
                 break
 
-        # Se compare una tendina di indirizzi, prova a selezionare civico o UPRN
-        selects = page.locator("select:visible")
-        if selects.count() > 0:
-            sel = selects.first
+                # Seleziona il tuo indirizzo dall'elenco (sia come link/testo sia come <select>)
+        needle = (house_number or uprn).strip()
+        clicked_address = False
+
+        if page.locator("select:visible").count() > 0:
+            sel = page.locator("select:visible").first
             options = sel.locator("option")
-            target_value = None
-            needle = (house_number or uprn).lower()
             for j in range(options.count()):
                 txt = (options.nth(j).inner_text() or "").strip()
                 val = options.nth(j).get_attribute("value") or ""
-                if needle and needle in txt.lower():
-                    target_value = val
-                    print(f"Selezionato indirizzo: {txt}")
+                if needle and txt.lower().startswith(needle.lower() + ","):
+                    sel.select_option(val)
+                    print(f"Selezionato da select: {txt}")
+                    clicked_address = True
                     break
-            if target_value is None and options.count() > 1:
-                target_value = options.nth(1).get_attribute("value")
-                print("Selezionato primo indirizzo disponibile")
-
-            if target_value:
-                sel.select_option(target_value)
-                page.wait_for_timeout(2000)
-                btn = page.locator("input[type='submit']:visible, button[type='submit']:visible, button:visible").first
+            if clicked_address:
+                page.wait_for_timeout(1500)
+                btn = page.locator("input[type='submit']:visible, button[type='submit']:visible").first
                 if btn.count() > 0:
                     btn.click()
                     page.wait_for_timeout(4000)
+
+        if not clicked_address and needle:
+            # Cerca la riga dell'indirizzo che inizia con il numero civico (es. "101,")
+            addr_link = page.locator("a:visible, button:visible").filter(has_text=f"{needle},").first
+            if addr_link.count() > 0:
+                print(f"Click su indirizzo: {addr_link.inner_text().strip()}")
+                addr_link.click()
+                page.wait_for_timeout(4000)
+                clicked_address = True
+            else:
+                addr_text = page.locator(f"text=/^{needle},/i").first
+                if addr_text.count() > 0:
+                    print(f"Click su testo indirizzo: {addr_text.inner_text().strip()}")
+                    addr_text.click()
+                    page.wait_for_timeout(4000)
+                    clicked_address = True
 
         body_text = page.inner_text("body")
         print("URL FINALE:", page.url)
