@@ -46,7 +46,6 @@ def parse_collections(body_text: str, target_date) -> list[str]:
                 if current_category not in due:
                     due.append(current_category)
 
-    # Food Waste segue la stessa cadenza settimanale di General waste se presente
     if target_date in general_dates and "Food Waste" not in due:
         if any("food waste" in l.lower() for l in lines):
             due.append("Food Waste")
@@ -129,18 +128,30 @@ def main() -> None:
         browser.close()
 
     tz = ZoneInfo("Europe/London")
-    tomorrow = (datetime.now(tz) + timedelta(days=1)).date()
-    due_tomorrow = parse_collections(body_text, tomorrow)
+    now = datetime.now(tz)
 
-    if due_tomorrow:
-        labels = ", ".join(due_tomorrow)
-        send_ntfy(
-            "Bidoni Bradford - Domani",
-            f"Stasera metti fuori: {labels} (raccolta del {tomorrow.isoformat()}).",
-        )
-        print(f"Notifica inviata per {tomorrow}: {labels}")
+    if now.hour >= 12:
+        target_date = (now + timedelta(days=1)).date()
+        title = "Bidoni Bradford - Domani"
+        prefix = "Stasera metti fuori"
+        label_when = "domani"
     else:
-        print(f"Nessuna raccolta prevista per domani ({tomorrow}).")
+        target_date = now.date()
+        title = "Bidoni Bradford - Oggi!"
+        prefix = "Oggi è il giorno di raccolta per"
+        label_when = "oggi"
+
+    due = parse_collections(body_text, target_date)
+
+    if due:
+        labels = ", ".join(due)
+        send_ntfy(
+            title,
+            f"{prefix}: {labels} ({target_date.isoformat()}).",
+        )
+        print(f"Notifica inviata per {label_when} ({target_date}): {labels}")
+    else:
+        print(f"Nessuna raccolta prevista per {label_when} ({target_date}).")
 
 
 if __name__ == "__main__":
