@@ -1,4 +1,5 @@
 import os
+import re
 from datetime import datetime, timedelta
 from urllib import request
 from zoneinfo import ZoneInfo
@@ -10,6 +11,9 @@ house_number = os.environ.get("HOUSE_NUMBER", "").strip()
 uprn = os.environ.get("UPRN", "").strip()
 ntfy_topic = os.environ["NTFY_TOPIC"].strip()
 
+DATE_RE = re.compile(r"\b(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)\s+[A-Z][a-z]{2}\s+\d{1,2}\s+\d{4}\b")
+CATEGORIES = ("Food Waste", "General waste", "Recycling", "Garden waste")
+
 
 def send_ntfy(title: str, message: str) -> None:
     req = request.Request(
@@ -20,6 +24,34 @@ def send_ntfy(title: str, message: str) -> None:
     )
     with request.urlopen(req, timeout=20) as resp:
         resp.read()
+
+
+def parse_collections(body_text: str, target_date) -> list[str]:
+    lines = [line.strip() for line in body_text.splitlines() if line.strip()]
+    current_category = None
+    general_dates = set()
+    due = []
+
+    for line in lines:
+        for cat in CATEGORIES:
+            if line.lower() == cat.lower():
+                current_category = cat
+                break
+
+        for match in DATE_RE.findall(line):
+            dt = datetime.strptime(match, "%a %b %d %Y").date()
+            if current_category == "General waste":
+                general_dates.add(dt)
+            if dt == target_date and current_category:
+                if current_category not in due:
+                    due.append(current_category)
+
+    # Food Waste segue la stessa cadenza settimanale di General waste se presente
+    if target_date in general_dates and "Food Waste" not in due:
+        if any("food waste" in l.lower() for l in lines):
+            due.append("Food Waste")
+
+    return due
 
 
 def main() -> None:
@@ -34,22 +66,19 @@ def main() -> None:
         page.goto(URL, wait_until="domcontentloaded")
         page.wait_for_timeout(3000)
 
-        # Compila il primo campo di testo visibile con il postcode
-        filled = False
         inputs = page.locator("input:visible")
+        filled = False
         for i in range(inputs.count()):
             el = inputs.nth(i)
             input_type = (el.get_attribute("type") or "text").lower()
             if input_type in ("text", "search", ""):
                 el.fill(postcode)
-                print(f"Inserito POSTCODE nel campo visibile {i}")
                 filled = True
                 break
 
         if not filled:
             raise RuntimeError("Nessun campo di testo visibile trovato per il postcode.")
 
-        # Clicca il pulsante di ricerca/invio
         for selector in [
             "input[type='submit']:visible",
             "button[type='submit']:visible",
@@ -59,12 +88,10 @@ def main() -> None:
         ]:
             btn = page.locator(selector).first
             if btn.count() > 0:
-                print(f"Click su: {selector}")
                 btn.click()
                 page.wait_for_timeout(4000)
                 break
 
-                # Seleziona il tuo indirizzo dall'elenco (sia come link/testo sia come <select>)
         needle = (house_number or uprn).strip()
         clicked_address = False
 
@@ -76,7 +103,6 @@ def main() -> None:
                 val = options.nth(j).get_attribute("value") or ""
                 if needle and txt.lower().startswith(needle.lower() + ","):
                     sel.select_option(val)
-                    print(f"Selezionato da select: {txt}")
                     clicked_address = True
                     break
             if clicked_address:
@@ -87,39 +113,34 @@ def main() -> None:
                     page.wait_for_timeout(4000)
 
         if not clicked_address and needle:
-            # Cerca la riga dell'indirizzo che inizia con il numero civico (es. "101,")
             addr_link = page.locator("a:visible, button:visible").filter(has_text=f"{needle},").first
             if addr_link.count() > 0:
-                print(f"Click su indirizzo: {addr_link.inner_text().strip()}")
                 addr_link.click()
                 page.wait_for_timeout(4000)
                 clicked_address = True
             else:
                 addr_text = page.locator(f"text=/^{needle},/i").first
                 if addr_text.count() > 0:
-                    print(f"Click su testo indirizzo: {addr_text.inner_text().strip()}")
                     addr_text.click()
                     page.wait_for_timeout(4000)
                     clicked_address = True
 
         body_text = page.inner_text("body")
-        print("URL FINALE:", page.url)
-        print("=== TESTO PAGINA (primi 2000 car) ===")
-        print(body_text[:2000])
         browser.close()
 
-    tomorrow = (datetime.now(ZoneInfo("Europe/London")) + timedelta(days=1)).strftime("%d/%m/%Y")
-    text_lower = body_text.lower()
-    found = [c for c in ("green", "grey", "gray", "brown", "food") if c in text_lower]
+    tz = ZoneInfo("Europe/London")
+    tomorrow = (datetime.now(tz) + timedelta(days=1)).date()
+    due_tomorrow = parse_collections(body_text, tomorrow)
 
-    if tomorrow in body_text and found:
+    if due_tomorrow:
+        labels = ", ".join(due_tomorrow)
         send_ntfy(
             "Bidoni Bradford - Domani",
-            f"Controlla il turno del {tomorrow} (trovati riferimenti: {', '.join(found)}).",
+            f"Stasera metti fuori: {labels} (raccolta del {tomorrow.isoformat()}).",
         )
-        print(f"Notifica inviata per {tomorrow}: {found}")
+        print(f"Notifica inviata per {tomorrow}: {labels}")
     else:
-        print(f"Nessun match per domani ({tomorrow}). Colori trovati: {found}")
+        print(f"Nessuna raccolta prevista per domani ({tomorrow}).")
 
 
 if __name__ == "__main__":
